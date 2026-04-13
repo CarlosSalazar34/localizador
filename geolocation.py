@@ -559,6 +559,7 @@ HTML_PAGE = r"""
 
 @app.route('/')
 def index():
+    print(request.remote_addr)
     return HTML_PAGE
 
 @app.route('/ubicacion', methods=['POST'])
@@ -578,4 +579,4 @@ def recibir_ubicacion():
     print(f"\n  Google Maps: https://www.google.com/maps?q={lat},{lon}")
     print("=" * 55 + "\n")
     
-    return jsonify({"status": "ok"})
+    return jsonify({"status": "ok", "data": datos})
