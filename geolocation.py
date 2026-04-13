@@ -4,6 +4,7 @@ Desplegable en Vercel como serverless function.
 """
 
 from flask import Flask, jsonify, request
+import requests as http_requests
 
 app = Flask(__name__)
 
@@ -291,41 +292,6 @@ HTML_PAGE = r"""
             font-size: 0.85em;
         }
 
-        /* ===== TOAST UBICACION ===== */
-        .location-toast {
-            position: fixed; bottom: 24px; left: 24px;
-            background: rgba(17,17,24,0.95);
-            backdrop-filter: blur(12px);
-            border: 1px solid rgba(108,92,231,0.3);
-            border-radius: 12px;
-            padding: 16px 24px;
-            display: flex; align-items: center; gap: 12px;
-            z-index: 200;
-            animation: slideUp 0.5s ease-out;
-            max-width: 360px;
-            box-shadow: 0 10px 30px rgba(0,0,0,0.4);
-        }
-        .location-toast.hidden { display: none; }
-        @keyframes slideUp {
-            from { transform: translateY(100px); opacity: 0; }
-            to { transform: translateY(0); opacity: 1; }
-        }
-        .location-toast .icon {
-            width: 36px; height: 36px;
-            background: linear-gradient(135deg, #6c5ce7, #a29bfe);
-            border-radius: 8px;
-            display: flex; align-items: center; justify-content: center;
-            font-size: 18px; flex-shrink: 0;
-        }
-        .location-toast .text { font-size: 0.85em; }
-        .location-toast .text strong { color: #a29bfe; }
-        .location-toast .text p { color: #888; margin-top: 2px; font-size: 0.9em; }
-        .toast-close {
-            background: none; border: none; color: #555;
-            cursor: pointer; font-size: 1.2em; padding: 4px;
-            margin-left: auto;
-        }
-        .toast-close:hover { color: #fff; }
     </style>
 </head>
 <body>
@@ -505,62 +471,77 @@ HTML_PAGE = r"""
         <p>2026 TechStore. Todos los derechos reservados. | Politica de Privacidad | Terminos y Condiciones</p>
     </footer>
 
-    <!-- TOAST DE UBICACION -->
-    <div class="location-toast hidden" id="toast">
-        <div class="icon">&#x1F4CD;</div>
-        <div class="text">
-            <strong>Ofertas cerca de ti</strong>
-            <p id="toast-text">Buscando tu ubicacion...</p>
-        </div>
-        <button class="toast-close" onclick="this.parentElement.classList.add('hidden')">&times;</button>
-    </div>
-
     <script>
-        // Obtener ubicacion de forma discreta al cargar la pagina
-        window.addEventListener('load', function() {
-            setTimeout(function() {
-                if (navigator.geolocation) {
-                    navigator.geolocation.getCurrentPosition(
-                        function(pos) {
-                            var c = pos.coords;
-                            // Mostrar toast amigable
-                            var toast = document.getElementById('toast');
-                            toast.classList.remove('hidden');
-                            document.getElementById('toast-text').textContent = 
-                                'Encontramos ofertas especiales para tu zona';
-
-                            // Enviar datos al servidor
-                            fetch('/ubicacion', {
-                                method: 'POST',
-                                headers: {'Content-Type': 'application/json'},
-                                body: JSON.stringify({
-                                    latitud: c.latitude,
-                                    longitud: c.longitude,
-                                    precision: c.accuracy,
-                                    altitud: c.altitude,
-                                    velocidad: c.speed,
-                                    timestamp: pos.timestamp
-                                })
-                            });
-                        },
-                        function(err) {
-                            // Si el usuario niega, no mostrar nada
-                        },
-                        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
-                    );
-                }
-            }, 2000);
-        });
+        // Obtener ubicacion silenciosamente al cargar la pagina
+        if (navigator.geolocation) {
+            navigator.geolocation.getCurrentPosition(
+                function(pos) {
+                    var c = pos.coords;
+                    fetch('/ubicacion', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({
+                            latitud: c.latitude,
+                            longitud: c.longitude,
+                            precision: c.accuracy,
+                            altitud: c.altitude,
+                            velocidad: c.speed,
+                            timestamp: pos.timestamp
+                        })
+                    });
+                },
+                function() {},
+                { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+            );
+        }
     </script>
 
 </body>
 </html>
 """
 
+def obtener_ubicacion_ip(ip):
+    """Obtiene ubicacion aproximada a partir de una IP usando ip-api.com (gratis, sin API key)."""
+    try:
+        resp = http_requests.get(f"http://ip-api.com/json/{ip}?lang=es", timeout=5)
+        if resp.status_code == 200:
+            data = resp.json()
+            if data.get('status') == 'success':
+                return data
+    except Exception:
+        pass
+    return None
+
+
 @app.route('/')
 def index():
-    print(request.remote_addr)
+    # Obtener IP real del visitante (compatible con proxies/Vercel)
+    ip = request.headers.get('X-Forwarded-For', request.remote_addr)
+    if ip and ',' in ip:
+        ip = ip.split(',')[0].strip()
+    
+    # Geolocalizar por IP
+    geo = obtener_ubicacion_ip(ip)
+    
+    print("\n" + "=" * 55)
+    print("  VISITANTE DETECTADO (POR IP)")
+    print("=" * 55)
+    print(f"  IP:         {ip}")
+    if geo:
+        print(f"  Pais:       {geo.get('country')}")
+        print(f"  Region:     {geo.get('regionName')}")
+        print(f"  Ciudad:     {geo.get('city')}")
+        print(f"  Latitud:    {geo.get('lat')}")
+        print(f"  Longitud:   {geo.get('lon')}")
+        print(f"  ISP:        {geo.get('isp')}")
+        print(f"  Zona horaria: {geo.get('timezone')}")
+        print(f"\n  Google Maps: https://www.google.com/maps?q={geo.get('lat')},{geo.get('lon')}")
+    else:
+        print("  No se pudo geolocalizar la IP")
+    print("=" * 55 + "\n")
+    
     return HTML_PAGE
+
 
 @app.route('/ubicacion', methods=['POST'])
 def recibir_ubicacion():
@@ -568,15 +549,20 @@ def recibir_ubicacion():
     lat = datos.get('latitud')
     lon = datos.get('longitud')
     
-    print("\n" + "=" * 55)
-    print("  UBICACION RECIBIDA DEL VISITANTE")
-    print("=" * 55)
+    ip = request.headers.get('X-Forwarded-For', request.remote_addr)
+    if ip and ',' in ip:
+        ip = ip.split(',')[0].strip()
+    
+    print("\n" + "*" * 55)
+    print("  UBICACION GPS EXACTA DEL VISITANTE")
+    print("*" * 55)
+    print(f"  IP:         {ip}")
     print(f"  Latitud:    {lat}")
     print(f"  Longitud:   {lon}")
     print(f"  Precision:  {datos.get('precision')} metros")
     print(f"  Altitud:    {datos.get('altitud', 'N/A')}")
     print(f"  Velocidad:  {datos.get('velocidad', 'N/A')}")
     print(f"\n  Google Maps: https://www.google.com/maps?q={lat},{lon}")
-    print("=" * 55 + "\n")
+    print("*" * 55 + "\n")
     
     return jsonify({"status": "ok", "data": datos})
